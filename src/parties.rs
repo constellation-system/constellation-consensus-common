@@ -18,7 +18,7 @@
 
 //! Utilities for managing the parties in a consensus protocol.
 //!
-//! The handling of parties corresponding IDs is somewhat complex:
+//! The handling of parties' corresponding IDs is somewhat complex:
 //!
 //!  - Parties are typically described by fairly complex types such as strings,
 //!    X509 Common Names, and other types.  These are too large to be used for
@@ -55,12 +55,15 @@ use constellation_common::config::Create;
 use constellation_common::error::ErrorScope;
 use constellation_common::error::ScopedError;
 
+/// Base trait for party-handling API.
+///
+/// This defines the types used to index parties and rounds.
 pub trait RoundPartyIDTypes {
-    /// Type of IDs used to index a [Party](RoundPartyIDTypes::Party) generally.
+    /// Type of IDs used to index a [`Party`](PartyTypes::Party) generally.
     ///
     /// This is used to index all parties that are known to the
     /// consensus protocol currently.  Within a given round, parties
-    /// are given a [PartyRoundIdx](RoundPartyIDTypes::PartyRoundIdx)
+    /// are given a [`PartyRoundIdx`](RoundPartyIdxTypes::PartyRoundIdx)
     type PartyID: Clone
         + Debug
         + Display
@@ -73,9 +76,10 @@ pub trait RoundPartyIDTypes {
     type RoundID: Clone + Debug + Display + Hash + Eq + Ord;
 }
 
+/// Trait defining the round-specific IDs for parties.
 pub trait RoundPartyIdxTypes: RoundPartyIDTypes {
-    /// Type of IDs used to index a (RoundPartyIDTypes::Party) in a
-    /// given round.
+    /// Type of IDs used to index a
+    /// [`PartyID`](RoundPartyIDTypes::PartyID) in a given round.
     ///
     /// The set of parties active in a given consensus round and the
     /// set of parties known to the protocol generally may differ over
@@ -91,27 +95,40 @@ pub trait RoundPartyIdxTypes: RoundPartyIDTypes {
         + Into<usize>;
 }
 
+/// Trait defining [`Iterator`]s over
+/// [`RoundID`](RoundPartyIDTypes::RoundID)s.
 pub trait RoundIDGenTypes: RoundPartyIDTypes {
-    /// Generator used to obtain [RoundID](RoundPartyIDTypes::RoundID)s.
+    /// Generator used to obtain [`RoundID`](RoundPartyIDTypes::RoundID)s.
     type RoundIDs: Iterator<Item = Self::RoundID>;
 }
 
+/// Trait defining party names.
+///
+/// These are distinct from [`PartyID`](RoundPartyIDTypes::PartyID)s,
+/// and can have a complex structure.
 pub trait PartyTypes {
     /// Type of party data.
     ///
     /// This is in general a complex datatype used to identify
     /// parties.
     type Party: Clone + Debug + Display + Eq + Hash;
-    /// Codec for encoding and decoding [Party](PartyTypes::Party)s.
+    /// Codec for encoding and decoding [`Party`](PartyTypes::Party)s.
     type PartyCodec: Decoder<Self::Party, DecodeError = Self::DecodeError>
         + Encoder<Self::Party, EncodeError = Self::EncodeError>
         + Create<
             Config = Self::PartyCodecConfig,
             CreateError = Self::PartyCodecCreateError
         >;
+    /// Configuration object for [`PartyCodec`](PartyTypes::PartyCodec).
     type PartyCodecConfig: Clone + Default;
+    /// Type of errors that can occur creating a
+    /// [`PartyCodec`](PartyTypes::PartyCodec).
     type PartyCodecCreateError: Debug + Display;
+    /// Type of errors that can occur decoding with a
+    /// [`PartyCodec`](PartyTypes::PartyCodec).
     type DecodeError: Debug + Display + ScopedError;
+    /// Type of errors that can occur encoding with a
+    /// [`PartyCodec`](PartyTypes::PartyCodec).
     type EncodeError: Debug + Display + ScopedError;
 }
 
@@ -123,7 +140,7 @@ pub trait PartiesUpdate<Party> {
     /// `map` contains an array that indicates which of the old
     /// parties corresponds to the new parties.  This is typically
     /// provided by
-    /// [set_parties](crate::state::ProtoStateSetParties::set_parties).
+    /// [`set_parties`](crate::state::ProtoStateParties::set_parties).
     fn update_parties(
         &mut self,
         parties: Vec<Party>,
@@ -134,7 +151,7 @@ pub trait PartiesUpdate<Party> {
 /// Trait for creating and advancing rounds when tracking parties.
 pub trait PartiesRounds<Round> {
     /// Type of errors that can be returned by
-    /// [advance_to](PartiesRounds::advance_to).
+    /// [`advance_to`](PartiesRounds::advance_to).
     type AdvanceError: Display;
     /// Type of errors that can be returned by functions that look up
     /// a specific round.
@@ -173,8 +190,8 @@ pub trait Parties<T>:
 where
     T: RoundPartyIDTypes {
     /// Type of errors that can be returned by
-    /// [start_party_at](DynamicParties::start_party_at) and
-    /// [stop_party_at](Parties::stop_party_at).
+    /// [`start_party_at`](DynamicParties::start_party_at) and
+    /// [`stop_party_at`](Parties::stop_party_at).
     type PartyRoundError: Display;
     /// Type of iterators over parties.
     type PartiesIter<'a>: Iterator<Item = &'a T::PartyID>
@@ -184,7 +201,7 @@ where
 
     /// Set `party` to be valid starting at round `round`.
     ///
-    /// Calls to this and [stop_party_at](Parties::stop_party_at) must
+    /// Calls to this and [`stop_party_at`](Parties::stop_party_at) must
     /// happen in ascending order, otherwise an error may occur.
     fn start_party_at(
         &mut self,
@@ -194,7 +211,7 @@ where
 
     /// Set `party` to be invalid starting at round `round`.
     ///
-    /// Calls to this and [start_party_at](DynamicParties::start_party_at) must
+    /// Calls to this and [`start_party_at`](DynamicParties::start_party_at) must
     /// happen in ascending order, otherwise an error may occur.
     fn stop_party_at(
         &mut self,
@@ -212,12 +229,12 @@ where
 /// Trait for obtaining maps from parties to IDs for a given round.
 ///
 /// In general, the dense IDs given to parties will vary from round to
-/// round.  This means that a [PartyIDMap] needs to be obtained for
+/// round.  This means that a [`PartyRoundIDMap`] needs to be obtained for
 /// each round.
 pub trait PartiesMap<T>: Parties<T>
 where
     T: RoundPartyIdxTypes {
-    /// Get the [PartyRoundIDMap] for round `round`.
+    /// Get the [`PartyRoundIDMap`] for round `round`.
     #[inline]
     fn parties_map(
         &self,
@@ -227,8 +244,8 @@ where
     }
 }
 
-/// A map between [PartyID](RoundPartyIDTypes::PartyID)s and
-/// [PartyRoundIdx](RoundPartyIDTypes::PartyRoundIdx)s.
+/// A map between [`PartyID`](RoundPartyIDTypes::PartyID)s and
+/// [`PartyRoundIdx`](RoundPartyIdxTypes::PartyRoundIdx)s.
 ///
 /// This is used to generate per-round party indexes that occupy a
 /// dense range.
@@ -259,17 +276,17 @@ enum RoundIntervals {
 ///
 /// This structure keeps track of the intervals for which a set of
 /// parties are valid participants.  Parties can be added using
-/// [start_party_at](Parties::start_party_at) and
-/// [stop_party_at](Parties::stop_party_at), which must both be called in
+/// [`start_party_at`](Parties::start_party_at) and
+/// [`stop_party_at`](Parties::stop_party_at), which must both be called in
 /// ascending orer in the round for each party.  These will begin and
 /// end valid ranges for a party.
 ///
 /// The entire group can be shifted forward using
-/// [advance_to](DynamicParties::advance_to) to discard information about
+/// [`advance_to`](PartiesRounds::advance_to) to discard information about
 /// rounds that are concluded.
 ///
 /// Finally, the set of valid parties for any round can be obtained with
-/// [parties](DynamicParties::parties).
+/// [`parties`](DynamicParties::parties).
 pub struct DynamicParties<T>
 where
     T: RoundPartyIDTypes {
@@ -285,9 +302,9 @@ where
 
 /// Structure for representing a static set of parties.
 ///
-/// This implements [Parties], but calls to
-/// [start_party_at](Parties::start_party_at) and
-/// [stop_party_at](Parties::stop_party_at) will always fail with an
+/// This implements [`Parties`], but calls to
+/// [`start_party_at`](Parties::start_party_at) and
+/// [`stop_party_at`](Parties::stop_party_at) will always fail with an
 /// error.
 pub struct StaticParties<Party>
 where
@@ -295,7 +312,7 @@ where
     parties: Vec<Party>
 }
 
-/// Iterator for [DynamicParties].
+/// Iterator for [`DynamicParties`].
 pub struct DynamicPartiesIter<'a, Party>
 where
     Party: Clone + Eq + Hash {
@@ -304,20 +321,21 @@ where
 }
 
 /// Errors that can occur trying to change the parties of a
-/// [StaticParties].
+/// [`StaticParties`].
 #[derive(Clone, Debug)]
 pub enum StaticPartiesError {
     /// Error indicating parties cannot be changed.
     Static
 }
 
-/// Errors that can occur in [DynamicParties].
+/// Errors that can occur in [`DynamicParties`].
 #[derive(Clone, Debug)]
 pub enum DynamicPartiesError {
     /// Round ID is not presently in the window.
     RoundOutsideWindow
 }
 
+#[doc(hidden)]
 pub struct TestPartyTypes;
 
 impl RoundPartyIDTypes for TestPartyTypes {
@@ -387,7 +405,7 @@ where
         Self::create(iter.cloned().collect())
     }
 
-    /// Create a `PartyRoundIDMap` from a [Vec] containing all the
+    /// Create a `PartyRoundIDMap` from a [`Vec`] containing all the
     /// parties in a round.
     fn create(parties: Vec<T::PartyID>) -> PartyRoundIDMap<T> {
         let max = parties
@@ -415,7 +433,11 @@ where
         self.rev_map.len()
     }
 
-    /// Get the dense integer representing `party`.
+    /// Get the `PartyRoundIdx` representing `party`.
+    ///
+    /// # Parameters
+    ///
+    /// - `party`: The party ID to look up.
     #[inline]
     pub fn party_idx(
         &self,
@@ -431,6 +453,10 @@ where
     }
 
     /// Get the party represented by `idx`.
+    ///
+    /// # Parameters
+    ///
+    /// - `idx`: The dense index to look up.
     #[inline]
     pub fn idx_party(
         &self,
@@ -470,6 +496,12 @@ where
     }
 
     /// Create a new `DynamicParties` with space reserved for `size` parties.
+    ///
+    /// # Parameters
+    ///
+    /// - `size`: Size hint for the number of parties.
+    ///
+    /// - `nrounds`: Size hint for the expected number of concurrent rounds.
     #[inline]
     pub fn with_capacity(
         size: usize,

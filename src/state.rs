@@ -24,13 +24,13 @@
 //! example, some protocols have "leaders" which are elected or
 //! evicted by consensus round results; this would be maintained in
 //! the inter-round state.  Inter-round state objects implement
-//! [ProtoState] and [ProtoStateCreate].  Additionally, the
-//! [ProtoStateRound] trait must be implemented to allow the
-//! inter-round state to create a specific round.
+//! [`ProtoState`].  Additionally, the [`ProtoStateRound`] trait must
+//! be implemented to allow the inter-round state to create a specific
+//! round.
 //!
 //! Per-round state refers to the protocol state-machine that manages
 //! an individual round.  Implementations of per-round state machines
-//! implement [RoundState].
+//! implement [`RoundState`].
 
 use std::fmt::Debug;
 use std::fmt::Display;
@@ -61,10 +61,17 @@ where
     /// Errors that can occur applying updates.
     type UpdateError: Debug + Display;
 
+    // XXX make this an instance of Create instead.
     /// Create from a configuration.
     fn create(config: Self::Config) -> Result<Self, Self::CreateError>;
 
     /// Apply an operation to update the state.
+    ///
+    /// # Parameters
+    ///
+    /// - `parties`: The new set of parties.
+    ///
+    /// - `oper`: The update operation for the protocol-level state.
     fn update<P>(
         &mut self,
         parties: &mut P,
@@ -75,6 +82,10 @@ where
 }
 
 /// Trait for recording requests in the protocol state.
+///
+/// # Type Parameters
+///
+/// - `Req`: Type of requests.
 pub trait ProtoStateSubmit<Req> {
     type SubmitError: Debug + Display + ScopedError;
 
@@ -85,7 +96,7 @@ pub trait ProtoStateSubmit<Req> {
     ///
     /// # Parameters
     ///
-    /// - `reqs`: [Iterator] of requests to submit.
+    /// - `reqs`: [`Iterator`] of requests to submit.
     fn submit_reqs<I>(
         &mut self,
         reqs: I
@@ -94,7 +105,7 @@ pub trait ProtoStateSubmit<Req> {
         I: Iterator<Item = Req>;
 }
 
-/// Subtrait of [ProtoState] allowing inter-round protocol states to
+/// Subtrait of [`ProtoState`] allowing inter-round protocol states to
 /// be created from a configuration object.
 pub trait ProtoStateParties<Types>
 where
@@ -109,6 +120,15 @@ where
     ///
     /// This returns a map from new IDs to the corresponding old IDs,
     /// or `None` if the new ID is freshly-created.
+    ///
+    /// # Parameters
+    ///
+    /// - `codec`: The codec to use to generate party hashes.
+    ///
+    /// - `self_party`: The identifier for this node.
+    ///
+    /// - `party_data`: An [`Iterator`] over parties providing the new
+    ///   parties.
     fn set_parties<'a, I>(
         &mut self,
         codec: &mut Types::PartyCodec,
@@ -120,7 +140,7 @@ where
         Types::Party: 'a;
 }
 
-/// Subtrait of [ProtoState] allowing individual round states to be
+/// Subtrait of [`ProtoState`] allowing individual round states to be
 /// created.
 pub trait ProtoStateRound<Types, ProtoTypes>: ProtoState<Types>
 where
@@ -135,6 +155,10 @@ where
     type CreateRoundError: Debug + Display;
 
     /// Create a new round state and outbound message buffer.
+    ///
+    /// # Parameters
+    ///
+    /// - `parties`: The map to per-round IDs for this round.
     fn create_round(
         &mut self,
         parties: &PartyRoundIDMap<Types>
@@ -149,15 +173,37 @@ where
 /// This provides the interface for the core protocol state-machine
 /// for a single round.
 pub trait RoundState<Out>: Sized {
+    /// Process any time-dependent updates.
+    ///
+    /// This will typically be used to implement round time-outs,
+    /// leader-elections, and other changes that depend on real time.
+    ///
+    /// # Parameters
+    ///
+    /// - `Out`: [`Outbound`](crate::outbound::Outbound) mailbox to update.
     fn time_update(
         self,
         out: &mut Out
     ) -> (Self, Option<Instant>);
 }
 
+/// Trait for updating notifications.
+///
+/// This is used to send protocol updates to subscribers.
 pub trait RoundStateNotify<Out, State>: Sized {
+    /// Errors that can occur sending notifications.
     type NotifyError: Display + ScopedError;
 
+    /// Update notification state.
+    ///
+    /// This is called when new requests are added to the queue, to
+    /// send "accepted" notifications.
+    ///
+    /// # Parameters
+    ///
+    /// - `state`: The inter-protocol state.
+    ///
+    /// - `out`: The outbound mailbox.
     fn notify_update(
         self,
         state: &mut State,
@@ -165,6 +211,7 @@ pub trait RoundStateNotify<Out, State>: Sized {
     ) -> Result<Self, Self::NotifyError>;
 }
 
+/// Trait for receiving messages in a [`RoundState`].
 pub trait RoundStateRecv<Types, ProtoTypes, Oper, Info>:
     RoundState<ProtoTypes::Out>
 where
@@ -182,7 +229,7 @@ where
 }
 
 /// Outcome of processing a protocol message with
-/// [recv](RoundState::recv).
+/// [`recv`](RoundStateRecv::recv).
 pub enum RoundStateUpdate<Pending, Resolved> {
     /// The round is still unresolved.
     Pending {

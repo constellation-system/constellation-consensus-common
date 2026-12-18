@@ -16,6 +16,15 @@
 // License along with this program.  If not, see
 // <https://www.gnu.org/licenses/>.
 
+//! API for operations decided on by a consensus protocol.
+//!
+//! This module provides a simple API for managing operations that are
+//! decided on by a consensus protocol.  These operations consist of a
+//! mix of protocol-level operations (such as changing the members of
+//! a consensus pool and application-level operations.
+//! Application-level operations are assumed to be batched, and to
+//! consist of hashes of the actual operations.
+
 use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::fmt::Display;
@@ -29,21 +38,37 @@ use log::trace;
 
 /// Trait for consensus operations that possibly can be turned into a
 /// batch.
+///
+/// # Type Parameters
+///
+/// - `H`: The [`HashAlgo`] to use for hashing the batch.
 pub trait OperBatch<H>: Sized
 where
     H: HashAlgo {
+    /// Type of errors that can occur obtaining a batch.
     type BatchError: Display;
 
     /// Try to convert into a batch.
     ///
-    /// If the operation cannot be turned into a batch, an "error" is
-    /// returned with the original content.
+    /// If the operation cannot be turned into a batch, `None` is
+    /// returned.  Typically, this means the operation is a protocol-
+    /// (not application-) level operation.
+    ///
+    /// # Parameters
+    ///
+    /// - `hash`: The [`HashAlgo`] instance to use.
     fn take_batch(
         self,
         hash: &H
     ) -> Result<Option<Vec<H::HashID>>, Self::BatchError>;
 }
 
+/// A utility structure for maintaining a set of pending hashes and a
+/// queue for generating batches.
+///
+/// # Type Parameters
+///
+/// - `H`: The [`HashAlgo`] to use for hashing the batch.
 pub struct OperBatches<H>
 where
     H: Clone + Display + Eq + Hash + HashID {
@@ -59,6 +84,11 @@ impl<H> OperBatches<H>
 where
     H: Clone + Display + Eq + Hash + HashID
 {
+    /// Create a new `OperBatches`.
+    ///
+    /// # Parameters
+    ///
+    /// - `max_batch_size`: The maximum number of hashes per batch.
     #[inline]
     pub fn new(max_batch_size: usize) -> Self {
         OperBatches {
@@ -68,24 +98,40 @@ where
         }
     }
 
+    /// Create a new `OperBatches` with a size hint.
+    ///
+    /// # Parameters
+    ///
+    /// - `max_batch_size`: The maximum number of hashes per batch.
+    ///
+    /// - `num_hashes`: The expected maximum number of backlogged hashes.
     #[inline]
     pub fn with_capacity(
         max_batch_size: usize,
-        size: usize
+        num_hashes: usize
     ) -> Self {
         OperBatches {
             max_batch_size: max_batch_size,
-            pending: HashSet::with_capacity(size),
-            queue: VecDeque::with_capacity(size)
+            pending: HashSet::with_capacity(num_hashes),
+            queue: VecDeque::with_capacity(num_hashes)
         }
     }
 
+    /// Get whether there are any pending hashes.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.pending.is_empty()
     }
 
     /// Insert a set of hashes into the structure.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `I`: Type of [`Iterator`]s over hashes.
+    ///
+    /// # Parameters
+    ///
+    /// - `hashes`: An [`Iterator`] of hashes to submit to the queue.
     pub fn submit_hashes<I>(
         &mut self,
         hashes: I
@@ -109,6 +155,10 @@ where
     /// Generate a batch from the pending hashes, if possible.
     ///
     /// This only returns `None` if there are no hashes available.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `Oper`: Type of operation to generate.
     pub fn get_batch<Oper>(&self) -> Option<Oper>
     where
         Oper: From<Vec<H>> {
@@ -145,6 +195,14 @@ where
     }
 
     /// Remove a set of hashes from the structure.
+    ///
+    /// # Type Parameters
+    ///
+    /// - `I`: Type of [`Iterator`]s over hashes.
+    ///
+    /// # Parameters
+    ///
+    /// - `hashes`: An [`Iterator`] of hashes to submit to the queue.
     pub fn clear_hashes<'a, I>(
         &mut self,
         hashes: I
