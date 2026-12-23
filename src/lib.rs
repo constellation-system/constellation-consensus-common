@@ -19,11 +19,17 @@
 //! Common API for consensus protocols for the Constellation
 //! distributed systems platform.
 //!
-//! This crate provides a base API for consensus protocol
+//! This crate provides a common API for consensus protocol
 //! implemenations that can be used by the Constellation consensus
-//! component.
+//! component.  This also provides most of the abstractions needed to
+//! manage multiple consensus rounds, which eliminates much of the
+//! burden of implementing a new consensus protocol.
 //!
-//! To implement a new consensus protocol, see the [proto] module.
+//! # Implementing a Consensus Protocol
+//!
+//! The [`proto`] module provides the top-level traits that need to be
+//! implemented by a new consensus protocol.  Full instructions can be
+//! found in the documentation for that module.
 #![allow(clippy::redundant_field_names)]
 #![allow(clippy::type_complexity)]
 

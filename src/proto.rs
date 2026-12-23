@@ -19,19 +19,19 @@
 //! Top-level traits for implementing consensus protocols.
 //!
 //! Implementations of new consensus protocols should implement both
-//! [ConsensusProto] and [ConsensusProtoRounds].  This involves
+//! [`ConsensusProto`] and [`ConsensusProtoOutboundTypes`].  This involves
 //! creating the following additional types:
 //!
-//!  - A configuration object, which will be used as [ConsensusProto::Config].
+//!  - A configuration object, which will be used as [`Create::Config`].
 //!
 //!  - A protocol message type, which will be used as
-//!    [ConsensusProtoRounds::Msg].
+//!    [`ConsensusProtoMsgTypes::Msg`].
 //!
-//!  - An outbound message buffer (see [Outbound]), which will be used as
-//!    [ConsensusProtoRounds::Out].
+//!  - An outbound message buffer (see [`Outbound`]), which will be used as
+//!    [`ConsensusProtoOutboundTypes::Out`].
 //!
 //!  - A protocol state machine (see [ProtoState]), which will be used as
-//!    [ConsensusProtoRounds::State].
+//!    [`ConsensusProto::State`].
 use std::fmt::Debug;
 use std::fmt::Display;
 use std::marker::PhantomData;
@@ -67,6 +67,9 @@ use crate::state::ProtoStateRound;
 pub trait ConsensusProtoMsgTypes<RoundID>
 where
     RoundID: Clone + Debug + Display + Ord {
+    /// Type of message payloads.
+    ///
+    /// These are core consensus protocol messages.
     type Payload;
     /// Type of protocol messages.
     type Msg: Clone + RoundMsg<RoundID, Payload = Self::Payload>;
@@ -79,13 +82,17 @@ where
 ///
 /// # Type Parameters
 ///
-/// - `Types`: [RoundPartyIdxTypes] type trait, describing round and party IDs.
+/// - `Types`: [`RoundPartyIdxTypes`] type trait, describing round and party
+///   IDs.
 pub trait ConsensusProtoOutboundTypes<Types>:
     ConsensusProtoMsgTypes<Types::RoundID>
 where
     Types: RoundPartyIdxTypes {
+    /// Type of errors that can occur collecting outbound messages.
     type CollectOutboundError: Debug + Display + ScopedError;
+    /// Type of errors tat can occur receiving messages.
     type RecvError: Debug + Display;
+    /// Type of outbound message structures.
     type Out: Outbound<
             Types::RoundID,
             Self::Msg,
@@ -105,8 +112,8 @@ where
     /// Data structure used to track protocol rounds.
     ///
     /// Implementors should generally use one of the already-existing
-    /// implementations in [rounds](crate::rounds), such as
-    /// [SingleRound](crate::rounds::SingleRound).
+    /// implementations in [`round`](crate::round), such as
+    /// [`SingleRound`](crate::round::SingleRound).
     type Rounds: Rounds
         + RoundsAdvance<Types::RoundID>
         + RoundsUpdate<<Self::State as ProtoState<Types>>::Oper>
@@ -141,11 +148,11 @@ where
     ) -> Result<Self::Rounds, Self::RoundsError>;
 }
 
-/// Wrapper around [ConsensusProto] implementations for sharing
+/// Wrapper around [`ConsensusProto`] implementations for sharing
 /// between threads.
 ///
-/// The [ConsensusProtoRounds] implementation wraps the associated
-/// [Rounds] implementation in [SharedRounds].
+/// This wraps the associated [`Rounds`] implementation in
+/// [`SharedRounds`].
 #[derive(Clone)]
 pub struct SharedConsensusProto<Inner, Types>
 where

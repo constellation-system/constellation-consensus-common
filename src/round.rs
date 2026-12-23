@@ -83,6 +83,12 @@ where
     type Payload;
 
     /// Create an instance of the message.
+    ///
+    /// # Parameters
+    ///
+    /// - `round`: The round ID.
+    ///
+    /// - `payload`: The protocol-level message.
     fn create(
         round: RoundID,
         payload: Self::Payload
@@ -103,7 +109,7 @@ where
 /// Most protocol implementations do *not* need to provide their own
 /// implementations of this trait.
 pub trait Rounds {
-    /// Errors that can result from [recv](Rounds::recv).
+    /// Errors that can result from [`time_update`](Rounds::time_update).
     type TimeUpdateError: Debug + Display;
     // XXX Clear finished should also return an error.
 
@@ -117,9 +123,20 @@ pub trait Rounds {
     -> Result<Option<Instant>, Self::TimeUpdateError>;
 }
 
+/// Trait for submitting requests up to the protocol-specific state.
+///
+/// # Type Parameters
+///
+/// - `Req`: Type of requests.
 pub trait RoundsSubmit<Req> {
+    /// Errors that can occur submitting requests.
     type SubmitError: Display + ScopedError;
 
+    /// Submit requests up to the protocol-specific state.
+    ///
+    /// # Parameters
+    ///
+    /// - `reqs`: [`Iterator`] of requests to submit.
     fn submit_reqs<I>(
         &mut self,
         reqs: I
@@ -128,11 +145,11 @@ pub trait RoundsSubmit<Req> {
         I: Iterator<Item = Req>;
 }
 
-/// Subtrait of [Rounds] allowing advancement to the next round.
+/// Subtrait of [`Rounds`] allowing advancement to the next round.
 pub trait RoundsAdvance<RoundID>: Rounds
 where
     RoundID: Clone + Display + Ord {
-    /// Errors that can result from [advance](Rounds::advance).
+    /// Errors that can result from [`advance`](RoundsAdvance::advance).
     type AdvanceError: Display;
 
     /// Advance to the next round.
@@ -144,7 +161,7 @@ where
 /// Subtrait of [Rounds] allowing an update to be applied to the round
 /// state.
 pub trait RoundsUpdate<Oper>: Rounds {
-    /// Errors that can result from [update](Rounds::update).
+    /// Errors that can result from [`update`](RoundsUpdate::update).
     type UpdateError: Debug + Display;
 
     /// Update the inter-round state with `oper`.
@@ -164,12 +181,21 @@ pub trait RoundsUpdate<Oper>: Rounds {
 ///
 /// - `Party`: Type of full party descriptions.
 ///
-/// - `Codec`: Type of [Encoder]s and [Decoder]s for party data.
+/// - `Codec`: Type of [`Encoder`](constellation_common::codec::Encoder)s
+/// and [`Decoder`](constellation_common::codec::Decoder)s for party data.
 pub trait RoundsSetParties<Types>
 where
     Types: PartyTypes {
+    /// Type of errors that can occur setting parties.
     type SetPartiesError: Debug + Display;
 
+    /// Set the parties for protocol-level round state.
+    ///
+    /// # Parameters
+    ///
+    /// - `self_party`: The party representing this node.
+    ///
+    /// - `party_data`: [`Iterator`] over the set of parties.
     fn set_parties<'a, I>(
         &mut self,
         self_party: Types::Party,
@@ -180,11 +206,11 @@ where
         Types::Party: 'a;
 }
 
-/// Subtrait of [Rounds] for obtaining the ID mapping for a given
+/// Subtrait of [`Rounds`] for obtaining the ID mapping for a given
 /// consensus round.
 ///
 /// A set of "permanent" party IDs is maintained by the stream and
-/// corresponding [Outbound] instance; however, the active parties for
+/// corresponding [`Outbound`] instance; however, the active parties for
 /// a given round may vary over time, as parties are added or removed
 /// from the pool.  Thus, it is necessary to maintain a mapping from
 /// "permanent" party IDs to per-round party IDs.
@@ -194,7 +220,7 @@ where
     /// Errors can occur getting active parties.
     type PartiesError: Debug + Display;
 
-    /// Obtain a [PartyIDMap] for a given round.
+    /// Obtain a [`PartyRoundIDMap`] for a given round.
     ///
     /// This maps permanent party IDs to per-round party IDs.
     fn round_parties(
@@ -203,12 +229,13 @@ where
     ) -> Result<PartyRoundIDMap<Types>, Self::PartiesError>;
 }
 
+/// Trait for receiving messages at the protocol level.
 pub trait RoundsRecv<Types, ProtoTypes, Oper>:
     RoundsAdvance<Types::RoundID> + RoundsUpdate<Oper>
 where
     Types: RoundPartyIDTypes,
     ProtoTypes: ConsensusProtoMsgTypes<Types::RoundID> {
-    /// Errors that can result from [recv](Rounds::recv).
+    /// Errors that can result from [`recv`](RoundsRecv::recv).
     type RecvError: Debug + Display;
 
     /// Process an incoming protocol message from `party`.
@@ -222,7 +249,7 @@ where
     ) -> Result<Option<(Types::RoundID, Oper)>, Self::RecvError>;
 }
 
-/// Thread-safe wrapper around a [Rounds] implementation.
+/// Thread-safe wrapper around a [`Rounds`] implementation.
 pub struct SharedRounds<Inner, Types, ProtoTypes, Oper>
 where
     Types: RoundPartyIdxTypes,
@@ -247,7 +274,7 @@ where
     round_id: Types::RoundID
 }
 
-/// A [Rounds] instance that only tracks a single round.
+/// A [`Rounds`] instance that only tracks a single round.
 ///
 /// This is intended for simple examples and testing.
 pub struct SingleRound<State, Types, ProtoTypes>
@@ -278,64 +305,120 @@ where
     state: Option<State>
 }
 
-/// Errors that can occur collecting outbound messages in [SingleRound].
+/// Errors that can occur collecting outbound messages in [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundCollectOutboundError<RoundID, Inner> {
+    /// Error occurred at the protocol level.
     Inner {
+        /// The error that occurred at the protocol level.
         err: Inner
     },
+    /// Error occurred obtaining the set of parties.
     Parties {
+        /// The error that occurred obtaining the set of parties.
         err: SingleRoundPartiesError<RoundID>
     }
 }
 
-/// Errors that can occur receiving messages in [SingleRound].
+/// Errors that can occur receiving messages in [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundRecvError<RoundID, Inner, Party> {
+    /// Error occurred at the protocol level.
     Inner {
+        /// The error that occurred at the protocol level.
         err: Inner
     },
+    /// Error occurred obtaining the set of parties.
     Parties {
+        /// The error that occurred obtaining the set of parties.
         err: SingleRoundPartiesError<RoundID>
     },
+    /// Party was not found.
     NotFound {
+        /// The party that was not found.
         party: Party
     }
 }
 
-/// Errors that can occur obtaining parties in [SingleRound].
+/// Errors that can occur obtaining parties in [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundPartiesError<RoundID> {
-    Parties { err: StaticPartiesError },
-    BadRound { round: RoundID }
+    /// Error occurred obtaining parties for the round.
+    Parties {
+        /// The error that occurred obtaining parties for the round.
+        err: StaticPartiesError
+    },
+    /// Round ID was not found.
+    BadRound {
+        /// The round ID that was not found.
+        round: RoundID
+    }
 }
 
-/// Errors that can occur creating a [SingleRound].
+/// Errors that can occur creating a [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundCreateError<Codec, State, CreateRound> {
-    Codec { err: Codec },
-    CreateRound { err: CreateRound },
-    Parties { err: StaticPartiesError },
-    State { err: State },
+    /// Error occurred creating the codec.
+    Codec {
+        /// The error that occurred creating the codec.
+        err: Codec
+    },
+    /// Error occurred creating the round.
+    CreateRound {
+        /// The error that occurred creating the round.
+        err: CreateRound
+    },
+    /// Error occurred obtaining parties for the round.
+    Parties {
+        /// The error that occurred obtaining parties for the round.
+        err: StaticPartiesError
+    },
+    /// Error occurred creating the round state.
+    State {
+        /// The error that occurred creating the round state.
+        err: State
+    },
+    /// No round state was found.
     NoState,
+    /// No party IDs were found.
     NoIDs
 }
 
-/// Errors that can occur advancing the round in [SingleRound].
+/// Errors that can occur advancing the round in [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundAdvanceError<CreateRound> {
-    CreateRound { err: CreateRound },
-    Parties { err: StaticPartiesError },
+    /// Error occurred creating the next round.
+    CreateRound {
+        /// The error that occurred creating the next round.
+        err: CreateRound
+    },
+    /// Error occurred obtaining parties for the round.
+    Parties {
+        /// The error that occurred obtaining parties for the round.
+        err: StaticPartiesError
+    },
+    /// THe round is not finished.
     NotFinished,
+    /// No party IDs were found.
     NoIDs
 }
 
+/// Errors that can occur submitting messages in a [`SingleRound`].
 #[derive(Debug)]
 pub enum SingleRoundSubmitError<Submit, Notify> {
-    Submit { err: Submit },
-    Notify { err: Notify }
+    /// Error occurred submitting requests.
+    Submit {
+        /// The error that occurred submitting requests.
+        err: Submit
+    },
+    /// Error occurred sending notifies.
+    Notify {
+        /// The error that occurred sending notifies.
+        err: Notify
+    }
 }
 
+// XXX replace this with WithMutexPoison
 #[derive(Debug)]
 pub enum SharedRoundsError<Inner> {
     Inner { err: Inner },
