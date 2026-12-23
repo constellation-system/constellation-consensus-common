@@ -127,8 +127,7 @@ where
     ///
     /// - `self_party`: The identifier for this node.
     ///
-    /// - `party_data`: An [`Iterator`] over parties providing the new
-    ///   parties.
+    /// - `party_data`: An [`Iterator`] over parties providing the new parties.
     fn set_parties<'a, I>(
         &mut self,
         codec: &mut Types::PartyCodec,

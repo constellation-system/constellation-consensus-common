@@ -211,8 +211,8 @@ where
 
     /// Set `party` to be invalid starting at round `round`.
     ///
-    /// Calls to this and [`start_party_at`](DynamicParties::start_party_at) must
-    /// happen in ascending order, otherwise an error may occur.
+    /// Calls to this and [`start_party_at`](DynamicParties::start_party_at)
+    /// must happen in ascending order, otherwise an error may occur.
     fn stop_party_at(
         &mut self,
         party: T::PartyID,

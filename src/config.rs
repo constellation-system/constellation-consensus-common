@@ -36,8 +36,8 @@ use serde::Serialize;
 /// default values.  The fields are:
 ///
 /// - `party-codec`: The configuration for the
-///   [`Encoder`](constellation_common::codec::Encoder) used to generate
-///   hashes for party names.
+///   [`Encoder`](constellation_common::codec::Encoder) used to generate hashes
+///   for party names.
 ///
 /// - `backlog-size-hint`: The size hint for the round backlog.
 ///
@@ -76,8 +76,8 @@ impl<PartyCodec, State> SingleRoundConfig<PartyCodec, State> {
     /// Returns a tuple consisting of the following:
     ///
     /// 1. Configuration for the
-    ///    [`Encoder`](constellation_common::codec::Encoder) used to
-    ///    produce hashes of party names.
+    ///    [`Encoder`](constellation_common::codec::Encoder) used to produce
+    ///    hashes of party names.
     ///
     /// 1. Size hint for the round backlog.
     ///

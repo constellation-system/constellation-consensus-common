@@ -87,8 +87,7 @@ where
     ///
     /// - `round`: The round for which to gather messages.
     ///
-    /// - `func`: A function to call with all messages being
-    ///   submitted.
+    /// - `func`: A function to call with all messages being submitted.
     fn collect_outbound<F>(
         &mut self,
         round: RoundID,

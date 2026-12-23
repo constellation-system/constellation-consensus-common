@@ -82,7 +82,8 @@ where
 ///
 /// # Type Parameters
 ///
-/// - `Types`: [`RoundPartyIdxTypes`] type trait, describing round and party IDs.
+/// - `Types`: [`RoundPartyIdxTypes`] type trait, describing round and party
+///   IDs.
 pub trait ConsensusProtoOutboundTypes<Types>:
     ConsensusProtoMsgTypes<Types::RoundID>
 where
