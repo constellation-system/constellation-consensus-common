@@ -111,12 +111,13 @@ where
 pub trait Rounds {
     /// Errors that can result from [`time_update`](Rounds::time_update).
     type TimeUpdateError: Debug + Display;
-    // XXX Clear finished should also return an error.
+    /// Errors that can result from [`clear_finished`](Rounds::clear_finished).
+    type ClearFinishedError: Debug + Display;
 
     /// Clear out any rounds that have fully completed.
     ///
     /// This should drop any rounds that have been fully resolved.
-    fn clear_finished(&mut self);
+    fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError>;
 
     /// Perform any state updates related to elapsed real time.
     fn time_update(&mut self)
@@ -418,13 +419,6 @@ pub enum SingleRoundSubmitError<Submit, Notify> {
     }
 }
 
-// XXX replace this with WithMutexPoison
-#[derive(Debug)]
-pub enum SharedRoundsError<Inner> {
-    Inner { err: Inner },
-    MutexPoison
-}
-
 impl<Inner, Types, ProtoTypes, Oper>
     SharedRounds<Inner, Types, ProtoTypes, Oper>
 where
@@ -542,15 +536,12 @@ where
         + RoundsRecv<Types, ProtoTypes, Oper>
 {
     type TimeUpdateError = WithMutexPoison<Inner::TimeUpdateError>;
+    type ClearFinishedError = WithMutexPoison<Inner::ClearFinishedError>;
 
-    fn clear_finished(&mut self) {
-        match self.inner.lock() {
-            Ok(mut guard) => guard.clear_finished(),
-            Err(_) => {
-                error!(target: "shared-rounds",
-                       "mutex poisoned in clear_finished");
-            }
-        }
+    fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError> {
+        self.inner.lock().map_err(|_| WithMutexPoison::MutexPoison)?
+            .clear_finished()
+            .map_err(|err| WithMutexPoison::Inner { err: err })
     }
 
     fn time_update(
@@ -723,11 +714,12 @@ where
     fn collect_outbound<F>(
         &mut self,
         round: Types::RoundID,
+        now: Instant,
         func: F
     ) -> Result<Option<Instant>, ProtoTypes::CollectOutboundError>
     where
         F: FnMut(OutboundGroup<ProtoTypes::Msg>) {
-        self.outbound.collect_outbound(round, func)
+        self.outbound.collect_outbound(round, now, func)
     }
 
     #[inline]
@@ -823,10 +815,14 @@ where
     fn collect_outbound_msgs(
         group_map: &mut HashMap<Vec<Types::PartyID>, Vec<ProtoTypes::Msg>>,
         parties_map: &PartyRoundIDMap<Types>,
+        live: &HashSet<Types::PartyID>,
         group: OutboundGroup<ProtoTypes::Msg>
     ) {
-        let mut party_idxs: Vec<Types::PartyID> =
-            group.iter(parties_map).cloned().collect();
+        let mut party_idxs: Vec<Types::PartyID> = group
+            .iter(parties_map)
+            .filter(|id| live.contains(id))
+            .cloned()
+            .collect();
 
         party_idxs.sort();
 
@@ -896,11 +892,10 @@ where
         ProtoTypes::CollectOutboundError
     >;
 
-    // XXX Wire these parameters into the rest of the process
     fn msgs(
         &mut self,
-        _live: &HashSet<Types::PartyID>,
-        _now: Instant
+        live: &HashSet<Types::PartyID>,
+        now: Instant
     ) -> Result<
         (
             Option<Vec<(Vec<Types::PartyID>, Vec<ProtoTypes::Msg>)>>,
@@ -929,10 +924,11 @@ where
 
                 let curr_min = curr
                     .round
-                    .collect_outbound(curr.round_id.clone(), |group| {
+                    .collect_outbound(curr.round_id.clone(), now, |group| {
                         Self::collect_outbound_msgs(
                             &mut group_map,
                             &parties,
+                            live,
                             group
                         )
                     })
@@ -957,6 +953,7 @@ where
             }
         };
 
+        // Collect messages from backlogged rounds.
         for i in 0..self.send_backlog.len() {
             let round = self.send_backlog[i].0.clone();
             let parties = self.round_parties(&round).map_err(|err| {
@@ -969,8 +966,9 @@ where
                    round);
 
             let curr = outbound
-                .collect_outbound(round, |group| {
-                    Self::collect_outbound_msgs(&mut group_map, &parties, group)
+                .collect_outbound(round, now, |group| {
+                    Self::collect_outbound_msgs(&mut group_map, &parties,
+                                                live, group)
                 })
                 .map_err(|err| SingleRoundCollectOutboundError::Inner {
                     err: err
@@ -996,10 +994,12 @@ where
     State: ProtoStateRound<Types, ProtoTypes>
 {
     type TimeUpdateError = Infallible;
+    type ClearFinishedError = Infallible;
 
-    fn clear_finished(&mut self) {
-        self.send_backlog
-            .retain(|(_, outbound)| !outbound.finished())
+    #[inline]
+    fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError> {
+        Ok(self.send_backlog
+            .retain(|(_, outbound)| !outbound.finished()))
     }
 
     fn time_update(

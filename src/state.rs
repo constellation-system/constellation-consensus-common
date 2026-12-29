@@ -36,6 +36,7 @@ use std::fmt::Debug;
 use std::fmt::Display;
 use std::time::Instant;
 
+use constellation_common::config::Create;
 use constellation_common::error::ScopedError;
 
 use crate::parties::Parties;
@@ -49,21 +50,13 @@ use crate::proto::ConsensusProtoOutboundTypes;
 ///
 /// This trait allows protocol-specific state to be persisted between
 /// rounds and to be updated with the results of a round.
-pub trait ProtoState<Types>: Sized
+pub trait ProtoState<Types>: Create + Sized
 where
     Types: RoundPartyIDTypes {
-    /// Configuration for creating states.
-    type Config;
     /// Type of state-update operations.
     type Oper;
-    /// Type of errors that can occur creating a `ProtoState`.
-    type CreateError: Debug + Display;
     /// Errors that can occur applying updates.
     type UpdateError: Debug + Display;
-
-    // XXX make this an instance of Create instead.
-    /// Create from a configuration.
-    fn create(config: Self::Config) -> Result<Self, Self::CreateError>;
 
     /// Apply an operation to update the state.
     ///
