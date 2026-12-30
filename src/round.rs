@@ -182,8 +182,8 @@ pub trait RoundsUpdate<Oper>: Rounds {
 ///
 /// - `Party`: Type of full party descriptions.
 ///
-/// - `Codec`: Type of [`Encoder`](constellation_common::codec::Encoder)s
-///   and [`Decoder`](constellation_common::codec::Decoder)s for party data.
+/// - `Codec`: Type of [`Encoder`](constellation_common::codec::Encoder)s and
+///   [`Decoder`](constellation_common::codec::Decoder)s for party data.
 pub trait RoundsSetParties<Types>
 where
     Types: PartyTypes {
@@ -1004,8 +1004,7 @@ where
 
     #[inline]
     fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError> {
-        self
-            .send_backlog
+        self.send_backlog
             .retain(|(_, outbound)| !outbound.finished());
 
         Ok(())
