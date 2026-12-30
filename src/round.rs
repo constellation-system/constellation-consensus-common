@@ -183,7 +183,7 @@ pub trait RoundsUpdate<Oper>: Rounds {
 /// - `Party`: Type of full party descriptions.
 ///
 /// - `Codec`: Type of [`Encoder`](constellation_common::codec::Encoder)s
-/// and [`Decoder`](constellation_common::codec::Decoder)s for party data.
+///   and [`Decoder`](constellation_common::codec::Decoder)s for party data.
 pub trait RoundsSetParties<Types>
 where
     Types: PartyTypes {
@@ -535,11 +535,13 @@ where
         + RoundsParties<Types>
         + RoundsRecv<Types, ProtoTypes, Oper>
 {
-    type TimeUpdateError = WithMutexPoison<Inner::TimeUpdateError>;
     type ClearFinishedError = WithMutexPoison<Inner::ClearFinishedError>;
+    type TimeUpdateError = WithMutexPoison<Inner::TimeUpdateError>;
 
     fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError> {
-        self.inner.lock().map_err(|_| WithMutexPoison::MutexPoison)?
+        self.inner
+            .lock()
+            .map_err(|_| WithMutexPoison::MutexPoison)?
             .clear_finished()
             .map_err(|err| WithMutexPoison::Inner { err: err })
     }
@@ -967,8 +969,12 @@ where
 
             let curr = outbound
                 .collect_outbound(round, now, |group| {
-                    Self::collect_outbound_msgs(&mut group_map, &parties,
-                                                live, group)
+                    Self::collect_outbound_msgs(
+                        &mut group_map,
+                        &parties,
+                        live,
+                        group
+                    )
                 })
                 .map_err(|err| SingleRoundCollectOutboundError::Inner {
                     err: err
@@ -993,13 +999,16 @@ where
     ProtoTypes: ConsensusProtoOutboundTypes<Types>,
     State: ProtoStateRound<Types, ProtoTypes>
 {
-    type TimeUpdateError = Infallible;
     type ClearFinishedError = Infallible;
+    type TimeUpdateError = Infallible;
 
     #[inline]
     fn clear_finished(&mut self) -> Result<(), Self::ClearFinishedError> {
-        Ok(self.send_backlog
-            .retain(|(_, outbound)| !outbound.finished()))
+        self
+            .send_backlog
+            .retain(|(_, outbound)| !outbound.finished());
+
+        Ok(())
     }
 
     fn time_update(
