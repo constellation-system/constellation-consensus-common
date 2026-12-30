@@ -87,10 +87,13 @@ where
     ///
     /// - `round`: The round for which to gather messages.
     ///
+    /// - `now`: Time to consider the present.
+    ///
     /// - `func`: A function to call with all messages being submitted.
     fn collect_outbound<F>(
         &mut self,
         round: RoundID,
+        now: Instant,
         func: F
     ) -> Result<Option<Instant>, Self::CollectOutboundError>
     where
