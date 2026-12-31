@@ -1,4 +1,4 @@
-// Copyright © 2024-25 The Johns Hopkins Applied Physics Laboratory LLC.
+// Copyright © 2024-26 The Johns Hopkins Applied Physics Laboratory LLC.
 //
 // This program is free software: you can redistribute it and/or
 // modify it under the terms of the GNU Affero General Public License,
@@ -24,134 +24,204 @@
 //! example, some protocols have "leaders" which are elected or
 //! evicted by consensus round results; this would be maintained in
 //! the inter-round state.  Inter-round state objects implement
-//! [ProtoState] and [ProtoStateCreate].  Additionally, the
-//! [ProtoStateRound] trait must be implemented to allow the
-//! inter-round state to create a specific round.
+//! [`ProtoState`].  Additionally, the [`ProtoStateRound`] trait must
+//! be implemented to allow the inter-round state to create a specific
+//! round.
 //!
 //! Per-round state refers to the protocol state-machine that manages
 //! an individual round.  Implementations of per-round state machines
-//! implement [RoundState].
+//! implement [`RoundState`].
+
+use std::fmt::Debug;
 use std::fmt::Display;
-use std::hash::Hash;
+use std::time::Instant;
 
-use constellation_common::codec::DatagramCodec;
+use constellation_common::config::Create;
+use constellation_common::error::ScopedError;
 
-use crate::outbound::Outbound;
 use crate::parties::Parties;
-use crate::parties::PartyIDMap;
-use crate::round::RoundMsg;
+use crate::parties::PartyRoundIDMap;
+use crate::parties::PartyTypes;
+use crate::parties::RoundPartyIDTypes;
+use crate::parties::RoundPartyIdxTypes;
+use crate::proto::ConsensusProtoOutboundTypes;
 
 /// Trait for inter-round protocol states.
 ///
 /// This trait allows protocol-specific state to be persisted between
 /// rounds and to be updated with the results of a round.
-pub trait ProtoState<RoundID, PartyID>: Sized {
-    /// Configuration for creating states.
-    type Config;
+pub trait ProtoState<Types>: Create + Sized
+where
+    Types: RoundPartyIDTypes {
     /// Type of state-update operations.
     type Oper;
-    /// Type of errors that can occur creating a `ProtoState`.
-    type CreateError: Display;
     /// Errors that can occur applying updates.
-    type UpdateError: Display;
-
-    /// Create from a configuration.
-    fn create(config: Self::Config) -> Result<Self, Self::CreateError>;
+    type UpdateError: Debug + Display;
 
     /// Apply an operation to update the state.
+    ///
+    /// # Parameters
+    ///
+    /// - `parties`: The new set of parties.
+    ///
+    /// - `oper`: The update operation for the protocol-level state.
     fn update<P>(
         &mut self,
         parties: &mut P,
-        oper: Self::Oper
+        oper: &Self::Oper
     ) -> Result<(), Self::UpdateError>
     where
-        P: Parties<RoundID, PartyID>;
+        P: Parties<Types>;
 }
 
-/// Subtrait of [ProtoState] allowing inter-round protocol states to
+/// Trait for recording requests in the protocol state.
+///
+/// # Type Parameters
+///
+/// - `Req`: Type of requests.
+pub trait ProtoStateSubmit<Req> {
+    type SubmitError: Debug + Display + ScopedError;
+
+    /// Record requests into the protocol state.
+    ///
+    /// This will result in the local protocol state now knowing about
+    /// these requests, and eventually forwarding them to other nodes.
+    ///
+    /// # Parameters
+    ///
+    /// - `reqs`: [`Iterator`] of requests to submit.
+    fn submit_reqs<I>(
+        &mut self,
+        reqs: I
+    ) -> Result<(), Self::SubmitError>
+    where
+        I: Iterator<Item = Req>;
+}
+
+/// Subtrait of [`ProtoState`] allowing inter-round protocol states to
 /// be created from a configuration object.
-pub trait ProtoStateSetParties<PartyID, PartyData, Codec>
+pub trait ProtoStateParties<Types>
 where
-    Codec: DatagramCodec<PartyData>,
-    PartyID: Clone + Display + Eq + Hash + Into<usize> {
+    Types: PartyTypes + RoundPartyIDTypes {
     /// Type of errors that can occur creating a `ProtoState`.
-    type SetPartiesError: Display;
+    type SetPartiesError: Debug + Display;
+
+    /// Get the number of active parties.
+    fn nparties(&self) -> usize;
 
     /// Create from a configuration.
     ///
     /// This returns a map from new IDs to the corresponding old IDs,
     /// or `None` if the new ID is freshly-created.
-    fn set_parties(
+    ///
+    /// # Parameters
+    ///
+    /// - `codec`: The codec to use to generate party hashes.
+    ///
+    /// - `self_party`: The identifier for this node.
+    ///
+    /// - `party_data`: An [`Iterator`] over parties providing the new parties.
+    fn set_parties<'a, I>(
         &mut self,
-        codec: Codec,
-        self_party: PartyData,
-        party_data: &[PartyData]
-    ) -> Result<Vec<Option<PartyID>>, Self::SetPartiesError>;
+        codec: &mut Types::PartyCodec,
+        self_party: Types::Party,
+        party_data: I
+    ) -> Result<Vec<Option<Types::PartyID>>, Self::SetPartiesError>
+    where
+        I: Iterator<Item = &'a Types::Party>,
+        Types::Party: 'a;
 }
 
-/// Subtrait of [ProtoState] allowing individual round states to be
+/// Subtrait of [`ProtoState`] allowing individual round states to be
 /// created.
-pub trait ProtoStateRound<RoundID, PartyID, Msg, Out>:
-    ProtoState<RoundID, PartyID>
+pub trait ProtoStateRound<Types, ProtoTypes>: ProtoState<Types>
 where
-    PartyID: Clone + Eq + Hash + From<usize> + Into<usize>,
-    RoundID: Clone + Display + Ord,
-    Out: Outbound<RoundID, Msg>,
-    Msg: RoundMsg<RoundID> {
+    ProtoTypes: ConsensusProtoOutboundTypes<Types>,
+    Types: PartyTypes + RoundPartyIdxTypes {
     /// Type of round states.
-    type Round: RoundState<
-        RoundID,
-        Out::PartyID,
-        Self::Oper,
-        Msg::Payload,
-        Self::Info,
-        Out
-    >;
+    type Round: RoundStateRecv<Types, ProtoTypes, Self::Oper, Self::Info>
+        + RoundStateNotify<ProtoTypes::Out, Self>;
     /// Type of non-mutable round state.
     type Info;
     /// Errors that can occur when creating a round state.
-    type CreateRoundError: Display;
+    type CreateRoundError: Debug + Display;
 
     /// Create a new round state and outbound message buffer.
+    ///
+    /// # Parameters
+    ///
+    /// - `parties`: The map to per-round IDs for this round.
     fn create_round(
         &mut self,
-        parties: &PartyIDMap<Out::PartyID, PartyID>
-    ) -> Result<Option<(Self::Round, Self::Info, Out)>, Self::CreateRoundError>;
+        parties: &PartyRoundIDMap<Types>
+    ) -> Result<
+        (Self::Round, Self::Info, ProtoTypes::Out, Option<Instant>),
+        Self::CreateRoundError
+    >;
 }
 
 /// Per-round protocol state machine.
 ///
 /// This provides the interface for the core protocol state-machine
 /// for a single round.
-pub trait RoundState<RoundID, Party, Oper, Msg, Info, Out>: Sized {
+pub trait RoundState<Out>: Sized {
+    /// Process any time-dependent updates.
+    ///
+    /// This will typically be used to implement round time-outs,
+    /// leader-elections, and other changes that depend on real time.
+    ///
+    /// # Parameters
+    ///
+    /// - `Out`: [`Outbound`](crate::outbound::Outbound) mailbox to update.
+    fn time_update(
+        self,
+        out: &mut Out
+    ) -> (Self, Option<Instant>);
+}
+
+/// Trait for updating notifications.
+///
+/// This is used to send protocol updates to subscribers.
+pub trait RoundStateNotify<Out, State>: Sized {
+    /// Errors that can occur sending notifications.
+    type NotifyError: Display + ScopedError;
+
+    /// Update notification state.
+    ///
+    /// This is called when new requests are added to the queue, to
+    /// send "accepted" notifications.
+    ///
+    /// # Parameters
+    ///
+    /// - `state`: The inter-protocol state.
+    ///
+    /// - `out`: The outbound mailbox.
+    fn notify_update(
+        self,
+        state: &mut State,
+        out: &mut Out
+    ) -> Result<Self, Self::NotifyError>;
+}
+
+/// Trait for receiving messages in a [`RoundState`].
+pub trait RoundStateRecv<Types, ProtoTypes, Oper, Info>:
+    RoundState<ProtoTypes::Out>
+where
+    ProtoTypes: ConsensusProtoOutboundTypes<Types>,
+    Types: PartyTypes + RoundPartyIdxTypes {
     /// Process a protocol message.
     fn recv(
         self,
-        out: &mut Out,
+        out: &mut ProtoTypes::Out,
         info: &Info,
-        round: &RoundID,
-        party: &Party,
-        msg: Msg
+        round: &Types::RoundID,
+        party: &Types::PartyRoundIdx,
+        msg: ProtoTypes::Payload
     ) -> RoundStateUpdate<Self, Oper>;
 }
 
-/// Trait for reporters for consensus round results.
-///
-/// This is used to report
-pub trait RoundResultReporter<RoundID, Oper> {
-    /// Errors that can occur reporting round results.
-    type ReportError: Display;
-
-    /// Report the outcome of a consensus round.
-    fn report(
-        &self,
-        round: RoundID,
-        oper: Oper
-    ) -> Result<(), Self::ReportError>;
-}
-
 /// Outcome of processing a protocol message with
-/// [recv](RoundState::recv).
+/// [`recv`](RoundStateRecv::recv).
 pub enum RoundStateUpdate<Pending, Resolved> {
     /// The round is still unresolved.
     Pending {
